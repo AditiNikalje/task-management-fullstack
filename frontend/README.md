@@ -22,7 +22,8 @@ Open `http://localhost:4200`. The frontend expects the Django API at `http://127
 - Automatic access-token refresh using the stored refresh token
 - Role-aware task creation for Admin and Manager
 - Task list with search, status filter, and pagination
-- Task status updates and dashboard summaries
+- Task creation, editing, deletion, and status updates
+- Dashboard summaries
 - Logout and token cleanup
 
 The backend remains the source of truth for authorization. Employees cannot gain manager/admin access by changing the browser UI.
