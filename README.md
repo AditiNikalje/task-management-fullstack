@@ -1,11 +1,34 @@
 # Task Management System
 
-Full-stack task management portfolio project using Django REST Framework, Angular, and PostgreSQL.
+A full-stack task management application built with **Django REST Framework**, **Angular 19**, and **PostgreSQL-compatible data access**.
 
-## Planned capabilities
-- JWT authentication and role-based access (Admin, Manager, Employee)
-- Task creation, assignment, priorities, due dates, and status tracking
-- Role-scoped task visibility and dashboard summaries
-- Search, filtering, pagination, automated tests, and GitHub Actions CI
+## Features
 
-Implementation is being added incrementally. No production deployment is claimed.
+- JWT login, refresh-token rotation, and employee self-registration
+- Role-based access for Admin, Manager, and Employee
+- Task creation, assignment, priority, due dates, and status updates
+- Department-scoped manager access and employee-owned task visibility
+- Dashboard counts, task search, status filtering, and pagination
+- Django API tests and GitHub Actions CI for backend and frontend
+
+## Repository structure
+
+- `backend/` — Django REST API, authentication, task management, migrations, and tests
+- `frontend/` — Angular single-page application
+- `.github/workflows/` — backend and frontend CI workflows
+
+## Quick start
+
+Follow the setup guides:
+- [Backend setup](backend/README.md)
+- [Frontend setup](frontend/README.md)
+
+The frontend currently expects the Django API at `http://127.0.0.1:8000/api`.
+
+## Verification
+
+GitHub Actions runs Django checks, migration consistency checks, migrations, and pytest; the frontend workflow installs dependencies and runs the Angular production build.
+
+## Project status
+
+The application source and CI workflows are committed. It has **not** been deployed to a production hosting provider. A successful CI build does not replace end-to-end testing against a locally running API and database.
