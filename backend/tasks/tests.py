@@ -135,3 +135,13 @@ def test_team_endpoint_is_for_managers_and_admins():
     assert response.status_code == 200
     assert len(response.data) == 1
     assert response.data[0]["username"] == "engineer"
+
+
+@pytest.mark.django_db
+def test_django_superuser_receives_admin_role():
+    root = User.objects.create_superuser(
+        username="root", email="root@example.com", password="StrongPass123"
+    )
+    assert root.is_superuser is True
+    assert root.is_staff is True
+    assert root.role == "ADMIN"
