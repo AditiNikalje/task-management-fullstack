@@ -85,7 +85,20 @@ const authInterceptor: HttpInterceptorFn = (req, next) => {
         <div class="task" *ngFor="let task of tasks">
           <div class="task-copy"><span class="pill" [class.high]="task.priority==='HIGH'">{{task.priority}}</span><h3>{{task.title}}</h3>
             <p class="muted">{{task.description || 'No description'}}</p>
-            <small>Assigned to {{task.assignee_name || task.assignee}} · Due {{task.due_date || 'Not set'}}</small></div>
+            <small>Assigned to {{task.assignee_name || task.assignee}} · Due {{task.due_date || 'Not set'}}</small>
+            <div class="task-actions" *ngIf="canManage">
+              <button type="button" class="quiet" (click)="startEdit(task)">Edit</button>
+              <button type="button" class="danger" (click)="deleteTask(task)">Delete</button>
+            </div>
+            <form class="edit-form" *ngIf="editingTask?.id===task.id" (ngSubmit)="saveEdit()">
+              <label>Title<input name="editTitle" [(ngModel)]="editDraft.title" required maxlength="200"></label>
+              <label>Description<textarea name="editDescription" [(ngModel)]="editDraft.description" rows="2"></textarea></label>
+              <label>Assignee<select name="editAssignee" [(ngModel)]="editDraft.assignee" required><option *ngFor="let member of team" [ngValue]="member.id">{{member.name}}</option></select></label>
+              <label>Priority<select name="editPriority" [(ngModel)]="editDraft.priority"><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option></select></label>
+              <label>Due date<input name="editDueDate" type="date" [(ngModel)]="editDraft.due_date"></label>
+              <div class="task-actions"><button [disabled]="busy">Save changes</button><button type="button" class="quiet" (click)="cancelEdit()">Cancel</button></div>
+            </form>
+          </div>
           <select [ngModel]="task.status" (ngModelChange)="changeStatus(task, $event)" aria-label="Task status">
             <option value="TODO">To do</option><option value="IN_PROGRESS">In progress</option><option value="DONE">Done</option>
           </select>
@@ -106,6 +119,7 @@ class AppComponent {
   nextPage: string | null = null; previousPage: string | null = null;
   stats = {total:0,todo:0,in_progress:0,done:0};
   draft: any = {title:'',description:'',assignee:null,priority:'MEDIUM',due_date:''};
+  editingTask: any = null; editDraft: any = {};
   get canManage() { return this.me?.role === 'ADMIN' || this.me?.role === 'MANAGER'; }
 
   constructor() { if (this.token) this.initialize(); }
@@ -183,6 +197,32 @@ class AppComponent {
       await Promise.all([this.loadTasks(), this.loadDashboard()]);
     } catch (e: any) { this.error = e.error ? JSON.stringify(e.error) : 'Task creation failed.'; }
     finally { this.busy = false; }
+  }
+
+  startEdit(task: any) {
+    this.editingTask = task;
+    this.editDraft = {title:task.title, description:task.description || '', assignee:task.assignee,
+      priority:task.priority, due_date:task.due_date || '', status:task.status};
+  }
+
+  cancelEdit() { this.editingTask = null; this.editDraft = {}; }
+
+  async saveEdit() {
+    if (!this.editingTask) return;
+    this.busy = true; this.error = '';
+    try {
+      await firstValueFrom(this.http.patch(`${apiUrl}/tasks/${this.editingTask.id}/`, this.editDraft));
+      this.cancelEdit(); await this.loadTasks();
+    } catch (e: any) { this.error = e.error ? JSON.stringify(e.error) : 'Could not save task changes.'; }
+    finally { this.busy = false; }
+  }
+
+  async deleteTask(task: any) {
+    if (!window.confirm(`Delete task "${task.title}"?`)) return;
+    try {
+      await firstValueFrom(this.http.delete(`${apiUrl}/tasks/${task.id}/`));
+      await Promise.all([this.loadTasks(), this.loadDashboard()]);
+    } catch { this.error = 'Could not delete this task. Check your permissions.'; }
   }
 
   async changeStatus(task: any, status: string) {
