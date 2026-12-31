@@ -1,26 +1,76 @@
-# Backend
+# Django REST API
 
-## Setup
-```bash
+## Requirements
+
+- Python 3.11+
+- pip
+- SQLite for local development (default) or PostgreSQL
+
+## Windows setup
+
+Run these commands from the `backend` directory:
+
+```bat
 python -m venv .venv
-# Windows: .venv\\Scripts\\activate
-# macOS/Linux: source .venv/bin/activate
+.venv\Scripts\activate
 pip install -r requirements.txt
-python manage.py makemigrations accounts tasks
 python manage.py migrate
 python manage.py createsuperuser
+python manage.py check
+python manage.py makemigrations --check --dry-run
+pytest -v
 python manage.py runserver
 ```
 
-The first `makemigrations` command generates the initial migration files for this starter scaffold. Commit those generated files before treating the schema as a stable release.
+The superuser is automatically assigned the application `ADMIN` role. Sign in to Django admin at `http://127.0.0.1:8000/admin/` to create manager accounts and set each user's `role` and `department`.
 
-## Tests
-```bash
-pytest -v
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/auth/register/` | Register an Employee account |
+| POST | `/api/auth/token/` | Obtain access and refresh JWTs |
+| POST | `/api/auth/token/refresh/` | Refresh an access token |
+| GET | `/api/auth/me/` | Current user's profile and role |
+| GET | `/api/auth/team/` | Team members visible to Admin/Manager |
+| GET, POST | `/api/tasks/` | List tasks or create a task (Admin/Manager) |
+| GET, PUT, PATCH, DELETE | `/api/tasks/{id}/` | Retrieve or manage a task |
+| GET | `/api/dashboard/` | Role-scoped task counts |
+
+Task list supports `search`, `status`, `priority`, `assignee`, `ordering`, and page-number pagination.
+
+## Access rules
+
+| Capability | Admin | Manager | Employee |
+|---|---:|---:|---:|
+| View all tasks | Yes | No — own department | No — assigned tasks |
+| Create and manage tasks | Yes | Own department | No |
+| Update task status | Yes | Own department | Assigned tasks only |
+| View dashboard | All tasks | Own department | Assigned tasks |
+| View team list | All active users | Own department | No |
+
+Managers may assign tasks only to users in their own department. Employees can update only the status field of tasks assigned to them. These rules are enforced by the API, not only by the frontend.
+
+## PostgreSQL
+
+SQLite is the default. To use PostgreSQL, set `DATABASE_URL` to a valid PostgreSQL connection string before starting Django. For example:
+
+```text
+DATABASE_URL=postgresql://username:password@localhost:5432/task_management
 ```
 
-Set `DATABASE_URL` to a PostgreSQL connection URL to use PostgreSQL. SQLite is the default for local development.
+## Tests
 
+```bash
+pytest -v
+python manage.py check
+python manage.py makemigrations --check --dry-run
+```
 
-## Current implementation notes
-Initial migrations are included for the custom User and Task models. Run `python manage.py makemigrations --check --dry-run` after installing dependencies to verify that model state and migrations remain aligned.
+The backend CI runs these checks on pushes and pull requests that change backend files.
+
+## Security and deployment notes
+
+- Set a strong `SECRET_KEY`, `DEBUG=0`, `ALLOWED_HOSTS`, and `CORS_ALLOWED_ORIGINS` for any hosted environment.
+- Never commit real secrets or production credentials.
+- This repository has not been deployed to production.
