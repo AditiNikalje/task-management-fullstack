@@ -3,12 +3,30 @@ import { provideHttpClient, withInterceptors, HttpClient, HttpInterceptorFn } fr
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, catchError, switchMap, throwError } from 'rxjs';
 
 const apiUrl = 'http://127.0.0.1:8000/api';
+
 const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const token = localStorage.getItem('access_token');
-  return next(token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req);
+  const access = localStorage.getItem('access_token');
+  const refresh = localStorage.getItem('refresh_token');
+  const authenticated = access && !req.url.includes('/auth/token/');
+  const outgoing = authenticated ? req.clone({ setHeaders: { Authorization: `Bearer ${access}` } }) : req;
+  return next(outgoing).pipe(catchError(error => {
+    if (error.status !== 401 || !refresh || req.url.includes('/auth/token/')) {
+      return throwError(() => error);
+    }
+    return next(req.clone({ url: `${apiUrl}/auth/token/refresh/`, method: 'POST', body: { refresh } }))
+      .pipe(switchMap((tokens: any) => {
+        localStorage.setItem('access_token', tokens.access);
+        if (tokens.refresh) localStorage.setItem('refresh_token', tokens.refresh);
+        return next(req.clone({ setHeaders: { Authorization: `Bearer ${tokens.access}` } }));
+      }), catchError(refreshError => {
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('refresh_token');
+        return throwError(() => refreshError);
+      }));
+  }));
 };
 
 @Component({
@@ -17,75 +35,163 @@ const authInterceptor: HttpInterceptorFn = (req, next) => {
   imports: [CommonModule, FormsModule],
   template: `
     <main class="shell">
-      <header><div><p class="eyebrow">WORKSPACE</p><h1>Task board</h1></div></header>
+      <header><div><p class="eyebrow">TEAM WORKSPACE</p><h1>Task management</h1></div>
+        <div class="userbox" *ngIf="token"><span>{{me?.name || me?.username}} · {{me?.role}}</span><button class="quiet" (click)="logout()">Log out</button></div>
+      </header>
+
       <section class="panel" *ngIf="!token">
-        <h2>Sign in</h2><p class="muted">Sign in with your API account.</p>
-        <form (ngSubmit)="login()">
-          <label>Username<input name="username" [(ngModel)]="username" required></label>
-          <label>Password<input name="password" type="password" [(ngModel)]="password" required></label>
-          <button [disabled]="busy">Sign in</button>
+        <div class="tabs"><button [class.active]="authMode==='login'" (click)="authMode='login'">Sign in</button><button [class.active]="authMode==='register'" (click)="authMode='register'">Create employee account</button></div>
+        <h2>{{authMode==='login' ? 'Welcome back' : 'Create your account'}}</h2>
+        <form (ngSubmit)="authMode==='login' ? login() : register()">
+          <label>Username<input name="username" [(ngModel)]="username" required autocomplete="username"></label>
+          <label *ngIf="authMode==='register'">Email<input name="email" type="email" [(ngModel)]="email" required></label>
+          <label *ngIf="authMode==='register'">First name<input name="firstName" [(ngModel)]="firstName"></label>
+          <label *ngIf="authMode==='register'">Last name<input name="lastName" [(ngModel)]="lastName"></label>
+          <label>Password<input name="password" type="password" [(ngModel)]="password" required minlength="8" autocomplete="current-password"></label>
+          <button [disabled]="busy">{{busy ? 'Please wait…' : (authMode==='login' ? 'Sign in' : 'Register')}}</button>
         </form>
+        <p class="muted" *ngIf="authMode==='register'">New registrations receive the Employee role. Ask an administrator to assign a department or manager role.</p>
         <p class="error" *ngIf="error">{{error}}</p>
       </section>
+
       <section *ngIf="token">
         <div class="stats">
-          <article><span>Total</span><strong>{{stats.total}}</strong></article>
+          <article><span>Total tasks</span><strong>{{stats.total}}</strong></article>
           <article><span>To do</span><strong>{{stats.todo}}</strong></article>
           <article><span>In progress</span><strong>{{stats.in_progress}}</strong></article>
-          <article><span>Done</span><strong>{{stats.done}}</strong></article>
+          <article><span>Completed</span><strong>{{stats.done}}</strong></article>
         </div>
-        <div class="toolbar"><input aria-label="Search tasks" placeholder="Search tasks…" [(ngModel)]="search" (input)="loadTasks()">
+        <section class="panel create-panel" *ngIf="canManage">
+          <h2>Create a task</h2>
+          <form class="task-form" (ngSubmit)="createTask()">
+            <label>Title<input name="title" [(ngModel)]="draft.title" required maxlength="200"></label>
+            <label>Description<textarea name="description" [(ngModel)]="draft.description" rows="2"></textarea></label>
+            <label>Assignee<select name="assignee" [(ngModel)]="draft.assignee" required><option [ngValue]="null" disabled>Select team member</option><option *ngFor="let member of team" [ngValue]="member.id">{{member.name}} · {{member.department || 'No department'}}</option></select></label>
+            <label>Priority<select name="priority" [(ngModel)]="draft.priority"><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option></select></label>
+            <label>Due date<input name="dueDate" type="date" [(ngModel)]="draft.due_date"></label>
+            <button [disabled]="busy || !team.length">Create task</button>
+          </form>
+          <p class="muted" *ngIf="!team.length">No other team members are available. Create employee accounts and assign their department first.</p>
+        </section>
+
+        <div class="toolbar">
+          <input aria-label="Search tasks" placeholder="Search tasks…" [(ngModel)]="search" (keyup.enter)="loadTasks()">
           <select aria-label="Filter by status" [(ngModel)]="status" (change)="loadTasks()">
-            <option value="">All statuses</option><option value="TODO">To do</option>
-            <option value="IN_PROGRESS">In progress</option><option value="DONE">Done</option>
-          </select><button class="quiet" (click)="logout()">Log out</button></div>
+            <option value="">All statuses</option><option value="TODO">To do</option><option value="IN_PROGRESS">In progress</option><option value="DONE">Done</option>
+          </select>
+          <button class="quiet" (click)="loadTasks()">Search</button>
+        </div>
         <p class="error" *ngIf="error">{{error}}</p>
         <div class="task" *ngFor="let task of tasks">
-          <div><span class="pill">{{task.priority}}</span><h3>{{task.title}}</h3>
+          <div class="task-copy"><span class="pill" [class.high]="task.priority==='HIGH'">{{task.priority}}</span><h3>{{task.title}}</h3>
             <p class="muted">{{task.description || 'No description'}}</p>
             <small>Assigned to {{task.assignee_name || task.assignee}} · Due {{task.due_date || 'Not set'}}</small></div>
           <select [ngModel]="task.status" (ngModelChange)="changeStatus(task, $event)" aria-label="Task status">
             <option value="TODO">To do</option><option value="IN_PROGRESS">In progress</option><option value="DONE">Done</option>
           </select>
         </div>
-        <p class="muted" *ngIf="!tasks.length">No tasks found.</p>
+        <p class="muted" *ngIf="!tasks.length">No tasks found for the selected filters.</p>
+        <div class="pagination" *ngIf="nextPage || previousPage"><button class="quiet" [disabled]="!previousPage" (click)="loadPage(previousPage)">Previous</button><button class="quiet" [disabled]="!nextPage" (click)="loadPage(nextPage)">Next</button></div>
       </section>
     </main>
   `,
 })
 class AppComponent {
   private http = inject(HttpClient);
-  username = ''; password = ''; token = localStorage.getItem('access_token') || '';
+  username = ''; password = ''; email = ''; firstName = ''; lastName = '';
+  token = localStorage.getItem('access_token') || '';
+  authMode: 'login' | 'register' = 'login';
   busy = false; error = ''; search = ''; status = '';
-  tasks: any[] = []; stats = {total:0,todo:0,in_progress:0,done:0};
-  constructor() { if (this.token) { this.loadTasks(); this.loadDashboard(); } }
+  me: any = null; team: any[] = []; tasks: any[] = [];
+  nextPage: string | null = null; previousPage: string | null = null;
+  stats = {total:0,todo:0,in_progress:0,done:0};
+  draft: any = {title:'',description:'',assignee:null,priority:'MEDIUM',due_date:''};
+  get canManage() { return this.me?.role === 'ADMIN' || this.me?.role === 'MANAGER'; }
+
+  constructor() { if (this.token) this.initialize(); }
+
+  async initialize() {
+    try {
+      this.me = await firstValueFrom(this.http.get<any>(`${apiUrl}/auth/me/`));
+      await Promise.all([this.loadTasks(), this.loadDashboard()]);
+      if (this.canManage) await this.loadTeam();
+    } catch { this.logout(); this.error = 'Your session expired. Please sign in again.'; }
+  }
+
   async login() {
     this.busy = true; this.error = '';
     try {
       const result = await firstValueFrom(this.http.post<any>(`${apiUrl}/auth/token/`, {username:this.username,password:this.password}));
-      this.token = result.access; localStorage.setItem('access_token', this.token);
-      this.password = ''; await this.loadTasks(); await this.loadDashboard();
+      this.saveTokens(result); this.password = ''; await this.initialize();
     } catch { this.error = 'Unable to sign in. Check your credentials and API server.'; }
     finally { this.busy = false; }
   }
-  logout() { localStorage.removeItem('access_token'); this.token = ''; this.tasks = []; }
-  async loadTasks() {
+
+  async register() {
+    this.busy = true; this.error = '';
+    try {
+      await firstValueFrom(this.http.post(`${apiUrl}/auth/register/`, {
+        username:this.username, email:this.email, first_name:this.firstName,
+        last_name:this.lastName, password:this.password
+      }));
+      this.authMode = 'login'; this.password = ''; this.error = 'Account created. Sign in to continue.';
+    } catch (e: any) { this.error = e.error ? JSON.stringify(e.error) : 'Registration failed. Check the API server.'; }
+    finally { this.busy = false; }
+  }
+
+  saveTokens(result: any) {
+    this.token = result.access; localStorage.setItem('access_token', result.access);
+    if (result.refresh) localStorage.setItem('refresh_token', result.refresh);
+  }
+
+  logout() {
+    localStorage.removeItem('access_token'); localStorage.removeItem('refresh_token');
+    this.token = ''; this.me = null; this.tasks = []; this.team = [];
+    this.stats = {total:0,todo:0,in_progress:0,done:0};
+  }
+
+  async loadTasks(url?: string | null) {
     if (!this.token) return;
     const params: any = {};
     if (this.search) params.search = this.search;
     if (this.status) params.status = this.status;
-    try { const result = await firstValueFrom(this.http.get<any>(`${apiUrl}/tasks/`, {params})); this.tasks = result.results || result; }
-    catch { this.error = 'Could not load tasks. Your session may have expired.'; }
+    try {
+      const result = await firstValueFrom(this.http.get<any>(url || `${apiUrl}/tasks/`, {params}));
+      this.tasks = result.results || result; this.nextPage = result.next || null; this.previousPage = result.previous || null;
+      this.error = '';
+    } catch { this.error = 'Could not load tasks. Check your connection or permissions.'; }
   }
+
+  async loadPage(url: string | null) { if (url) await this.loadTasks(url); }
+
   async loadDashboard() {
     try { this.stats = await firstValueFrom(this.http.get<any>(`${apiUrl}/dashboard/`)); }
     catch { this.error = 'Could not load dashboard.'; }
   }
+
+  async loadTeam() {
+    try { this.team = await firstValueFrom(this.http.get<any[]>(`${apiUrl}/auth/team/`)); }
+    catch { this.team = []; }
+  }
+
+  async createTask() {
+    if (!this.draft.assignee) return;
+    this.busy = true; this.error = '';
+    try {
+      await firstValueFrom(this.http.post(`${apiUrl}/tasks/`, this.draft));
+      this.draft = {title:'',description:'',assignee:null,priority:'MEDIUM',due_date:''};
+      await Promise.all([this.loadTasks(), this.loadDashboard()]);
+    } catch (e: any) { this.error = e.error ? JSON.stringify(e.error) : 'Task creation failed.'; }
+    finally { this.busy = false; }
+  }
+
   async changeStatus(task: any, status: string) {
+    const previous = task.status;
+    task.status = status;
     try {
       await firstValueFrom(this.http.patch(`${apiUrl}/tasks/${task.id}/`, {status}));
-      task.status = status; await this.loadDashboard();
-    } catch { this.error = 'Status update failed. You may not have permission.'; }
+      await this.loadDashboard();
+    } catch { task.status = previous; this.error = 'Status update failed. You may not have permission.'; }
   }
 }
 
