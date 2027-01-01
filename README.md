@@ -23,7 +23,7 @@ Follow the setup guides:
 - [Backend setup](backend/README.md)
 - [Frontend setup](frontend/README.md)
 
-The frontend currently expects the Django API at `http://127.0.0.1:8000/api`.
+The Angular app uses a development API URL locally and a separate production environment setting for hosting. See [deployment.md](deployment.md) for the free deployment workflow.
 
 ## Verification
 
@@ -31,4 +31,4 @@ GitHub Actions runs Django checks, migration consistency checks, migrations, and
 
 ## Project status
 
-The application source and CI workflows are committed. It has **not** been deployed to a production hosting provider. A successful CI build does not replace end-to-end testing against a locally running API and database.
+The application source and CI workflows are committed. Deployment configuration is being prepared; the application is **not yet deployed**. A successful CI build does not replace end-to-end testing against a locally running API and database.
