@@ -4,8 +4,9 @@ import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom, catchError, switchMap, throwError } from 'rxjs';
+import { environment } from './environments/environment';
 
-const apiUrl = 'http://127.0.0.1:8000/api';
+const apiUrl = environment.apiUrl;
 
 const authInterceptor: HttpInterceptorFn = (req, next) => {
   const access = localStorage.getItem('access_token');
