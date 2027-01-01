@@ -20,7 +20,6 @@ services:
   - type: web
     name: task-management-frontend
     runtime: static
-    plan: free
     rootDir: frontend
     buildCommand: npm install && npm run build
     staticPublishPath: dist/task-management/browser
